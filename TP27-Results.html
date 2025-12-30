@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>TP 27 - Résultats</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+
+        .section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid #ddd;
+        }
+
+        h1 {
+            color: #333;
+        }
+
+        h2 {
+            color: #666;
+            border-bottom: 2px solid #666;
+            padding-bottom: 5px;
+        }
+
+        .result {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+
+        .success {
+            color: green;
+        }
+
+        .conflict {
+            color: orange;
+        }
+
+        .error {
+            color: red;
+        }
+
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            border-left: 3px solid #666;
+        }
+
+        .metric {
+            padding: 5px;
+            border-left: 3px solid #4CAF50;
+            margin: 5px 0;
+            background: #f9f9f9;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>TP 27 - Résultats des Tests</h1>
+    <p><strong>Date:</strong> 30 Décembre 2025</p>
+
+    <div class="section">
+        <h2>CAPTURE 1: Load Test (50 requêtes)</h2>
+        <p><strong>Livre:</strong> TP-Load (ID: 3) | <strong>Stock initial:</strong> 10</p>
+        <div class="result success">✓ Success (200): 10</div>
+        <div class="result conflict">⚠ Conflict (409): 40</div>
+        <div class="result">Other: 0</div>
+        <p><strong>Résultat:</strong> Exactement 10 succès pour stock=10, 40 rejets corrects</p>
+
+        <h3>Exemple réponse réussie:</h3>
+        <pre>{"id":3, "title":"TP-Load", "stockLeft":8, "price":65.0}</pre>
+
+        <h3>Exemple conflit (409):</h3>
+        <pre>{"error":"Plus d'exemplaires"}</pre>
+    </div>
+
+    <div class="section">
+        <h2>CAPTURE 2: Stock Final = 0</h2>
+        <p><strong>Livre:</strong> TP-Load (ID: 3)</p>
+        <div class="result success">✓ Stock Final: 0</div>
+        <p><strong>Conclusion:</strong> Stock jamais négatif - Verrou DB (@Lock PESSIMISTIC_WRITE) fonctionne!</p>
+        <p>Malgré 50 requêtes concurrentes sur 3 instances, exactement 10 emprunts réussis.</p>
+    </div>
+
+    <div class="section">
+        <h2>CAPTURE 3: Fallback (Pricing DOWN)</h2>
+        <p><strong>Scénario:</strong> pricing-service arrêté</p>
+        <p><strong>Livre:</strong> TP-Fallback (ID: 4) | <strong>Stock:</strong> 5</p>
+        <div class="result success">✓ Success (200): 5</div>
+        <div class="result conflict">⚠ Conflict (409): 5</div>
+
+        <h3>Réponse avec fallback:</h3>
+        <pre>{"id":4, "title":"TP-Fallback", "stockLeft":3, "price":0.0}</pre>
+        <p><strong>price=0.0</strong> → Fallback Resilience4j actif!</p>
+        <p>Le book-service reste opérationnel malgré la panne du pricing-service.</p>
+    </div>
+
+    <div class="section">
+        <h2>CAPTURE 4: Métriques Resilience4j</h2>
+        <p><strong>Endpoint:</strong> /actuator/metrics</p>
+        <p><strong>Métriques trouvées:</strong> 8</p>
+
+        <h3>Liste des métriques:</h3>
+        <div class="metric">resilience4j.circuitbreaker.buffered.calls</div>
+        <div class="metric">resilience4j.circuitbreaker.calls</div>
+        <div class="metric">resilience4j.circuitbreaker.failure.rate</div>
+        <div class="metric">resilience4j.circuitbreaker.not.permitted.calls</div>
+        <div class="metric">resilience4j.circuitbreaker.slow.call.rate</div>
+        <div class="metric">resilience4j.circuitbreaker.slow.calls</div>
+        <div class="metric">resilience4j.circuitbreaker.state</div>
+        <div class="metric">resilience4j.retry.calls</div>
+
+        <p><strong>États Circuit Breaker:</strong> CLOSED → OPEN → HALF_OPEN → CLOSED</p>
+    </div>
+
+    <div class="section">
+        <h2>CONCLUSION</h2>
+
+        <h3>1. Pourquoi le verrou DB est nécessaire?</h3>
+        <p>En multi-instances (3 JVMs), <code>synchronized</code> ne fonctionne que localement.
+            Sans verrou DB, deux instances pourraient lire <code>stock=1</code> simultanément et toutes
+            deux décrémenter, permettant 2 emprunts au lieu d'un.</p>
+        <p>Le verrou <code>@Lock(PESSIMISTIC_WRITE)</code> force MySQL à verrouiller la ligne pendant
+            la transaction, garantissant la sérialisation des accès et empêchant le stock négatif.</p>
+
+        <h3>2. Rôle du Circuit Breaker et Fallback</h3>
+        <p><strong>Circuit Breaker:</strong> Détecte les pannes (50% échecs) et "coupe" temporairement
+            les appels au service défaillant, évitant le gaspillage de ressources. En état OPEN, retourne
+            immédiatement une erreur sans appeler le service.</p>
+        <p><strong>Fallback:</strong> Permet une dégradation gracieuse. Au lieu de planter quand
+            pricing-service est down, <code>fallbackPrice()</code> retourne 0.0. Le book-service continue
+            à fonctionner - les emprunts se font sans prix plutôt que de bloquer tout le système.</p>
+    </div>
+
+</body>
+
+</html>
